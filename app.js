@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { TransformControls } from './vendor/TransformControls.js';
 import { STLExporter } from './vendor/STLExporter.js';
-import { MATS, TYPES, defaults, buildMeshes, SEASONS, sunAt, sunsetHour, rel, inFrame, frameWindow, hhmm, rad, pilot } from './lib.js';
+import { MATS, TYPES, defaults, buildMeshes, SEASONS, sunAt, sunsetHour, rel, inFrame, frameWindow, hhmm, rad, pilot, frameParts } from './lib.js';
 
 const SB = 'https://cbhexpybdggwzyakgagd.supabase.co/rest/v1/yozma_state';
 const KEY = 'sb_publishable_1KSwG6rqTzBSHmI2RxX6Fw_EEcuKzk3'; // מפתח ציבורי, הטבלה מוגנת בכללי שורה
@@ -44,6 +44,8 @@ async function load() {
     cloud('נשמר בענן', 'ok');
   } catch (e) { cloud('נשמר במכשיר בלבד', 'warn'); }
   if (!store.projects[PILOT]) { store.projects[PILOT] = pilot(); save(store.projects[PILOT]); }
+  const pl = store.projects[PILOT];                    // הדמויות עברו לנפח מלא: מושיבים את הנגן על הספסל
+  if (pl.v !== 2) { pl.els.forEach(e => { if (e.type === 'figure' && e.p.pose !== 'stand' && Math.abs(e.z + 0.05) < 0.01) e.z = -0.32; }); pl.v = 2; save(pl); }
   if (!P() || P().deleted) store.cur = PILOT;
 }
 
@@ -175,6 +177,16 @@ function add(type) {
   toolbar();
 }
 function duplicate() { const el = selEl(); if (!el) return; change(() => { const c = JSON.parse(JSON.stringify(el)); c.id = el.type + '-' + Math.random().toString(36).slice(2, 7); c.x += 0.5; c.z += 0.5; P().els.push(c); state.sel = c.id; }); }
+// פירוק: המסגרת הופכת לחלקים עצמאיים, וכל חלק נערך לבד
+function explode() {
+  const el = selEl(); if (!el || el.type !== 'frame') return;
+  change(() => {
+    const a = (el.rot || 0) * rad, c = Math.cos(a), sn = Math.sin(a);
+    const parts = frameParts(el.p).map(q => ({ id: q.type + '-' + Math.random().toString(36).slice(2, 7), type: q.type, x: round(el.x + q.x * c + q.z * sn, 0.01), z: round(el.z - q.x * sn + q.z * c, 0.01), y: round((el.y || 0) + q.y, 0.01), rot: el.rot || 0, mat: el.mat, p: Object.fromEntries(Object.entries({ ...defaults(q.type), ...q.p }).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(3) : v])) }));
+    P().els.splice(P().els.indexOf(el), 1, ...parts); state.sel = parts[0].id;
+  });
+  toast('המסגרת פורקה ל-' + (P().els.filter(e => ['pier', 'screen'].includes(e.type)).length + 3) + ' חלקים. כל חלק נבחר ונערך לבד.');
+}
 function remove() { if (!selEl()) return; change(() => { P().els = P().els.filter(e => e.id !== state.sel); state.sel = null; }); }
 
 tc.addEventListener('dragging-changed', e => {
@@ -247,7 +259,7 @@ const IC = {
   select: 'M5 3l14 8-6 2-2 6z', move: 'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3',
   rotate: 'M20 12a8 8 0 1 1-3-6.200M20 4v5h-5', stretch: 'M4 20L20 4M20 4h-6M20 4v6M4 20h6M4 20v-6',
   undo: 'M8 5L3 10l5 5M3 10h11a5 5 0 0 1 0 10h-3', redo: 'M16 5l5 5-5 5M21 10H10a5 5 0 0 0 0 10h3',
-  copy: 'M8 8h12v12H8zM4 16V4h12', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', dims: 'M3 17h18M3 13v8M21 13v8M8 17v-3M12 17v-4M16 17v-3',
+  copy: 'M8 8h12v12H8zM4 16V4h12', explode: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', dims: 'M3 17h18M3 13v8M21 13v8M8 17v-3M12 17v-4M16 17v-3',
 };
 const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[n]}"/></svg>`;
 function toolbar() {
@@ -255,7 +267,7 @@ function toolbar() {
   const v = (k, text) => `<button data-v="${k}" class="txt ${state.view === k ? 'on' : ''}">${text}</button>`;
   $('toolbar').innerHTML =
     `<div class="tg">${b('select', 'select', 'בחירה', state.mode === 'select')}${b('move', 'move', 'הזזה', state.mode === 'move')}${b('rotate', 'rotate', 'סיבוב', state.mode === 'rotate')}${b('stretch', 'stretch', 'מתיחה', state.mode === 'stretch')}</div>` +
-    `<div class="tg">${b('undo', 'undo', 'ביטול', 0, !hist.undo.length)}${b('redo', 'redo', 'חזרה', 0, !hist.redo.length)}${b('copy', 'copy', 'שכפול', 0, !state.sel)}${b('trash', 'trash', 'מחיקה', 0, !state.sel)}</div>` +
+    `<div class="tg">${b('undo', 'undo', 'ביטול', 0, !hist.undo.length)}${b('redo', 'redo', 'חזרה', 0, !hist.redo.length)}${b('copy', 'copy', 'שכפול', 0, !state.sel)}${b('explode', 'explode', 'פירוק', 0, !(selEl() && selEl().type === 'frame'))}${b('trash', 'trash', 'מחיקה', 0, !state.sel)}</div>` +
     `<div class="tg">${v('persp', 'פרספקטיבה')}${v('plan', 'תוכנית')}${v('front', 'חזית')}${v('side', 'חתך צד')}</div>` +
     `<div class="tg">${b('dims', 'dims', 'מידות', state.dims)}<button data-a="style" class="txt on">${state.style === 'maq' ? 'מקט לבן' : 'חומרים'}</button></div>`;
 }
@@ -264,7 +276,7 @@ $('toolbar').addEventListener('click', e => {
   if (b.dataset.v) { setView(b.dataset.v); toolbar(); return; }
   const a = b.dataset.a;
   if (['select', 'move', 'rotate', 'stretch'].includes(a)) setMode(a);
-  if (a === 'undo') undo(-1); if (a === 'redo') undo(1); if (a === 'copy') duplicate(); if (a === 'trash') remove();
+  if (a === 'undo') undo(-1); if (a === 'redo') undo(1); if (a === 'copy') duplicate(); if (a === 'explode') explode(); if (a === 'trash') remove();
   if (a === 'dims') { state.dims = !state.dims; rebuildOverlay(); toolbar(); }
   if (a === 'style') { state.style = state.style === 'maq' ? 'mat' : 'maq'; rebuildSite(); rebuildModel(); toolbar(); }
 });
@@ -283,7 +295,7 @@ function props() {
   }
   const T = TYPES[el.type], [wx, hy, dz] = T.dims(el.p);
   $('studioTitle').textContent = `${T.name}: ${f2(wx)} × ${f2(dz)} × ${f2(hy)} מ'`;
-  $('studioNote').innerHTML = `<span class="k ${el.type === 'bench' || el.type === 'figure' ? 'interp' : el.type === 'frame' ? 'fact' : 'assume'}">${el.type === 'bench' || el.type === 'figure' ? 'פרשנות' : el.type === 'frame' ? 'עובדה' : 'הנחה'}</span>${T.note}`;
+  $('studioNote').innerHTML = `<span class="k ${el.type === 'bench' || el.type === 'figure' ? 'interp' : ['frame', 'pier', 'screen'].includes(el.type) && false || el.type === 'frame' ? 'fact' : 'assume'}">${el.type === 'bench' || el.type === 'figure' ? 'פרשנות' : el.type === 'frame' ? 'עובדה' : 'הנחה'}</span>${T.note}${el.type === 'frame' ? ' <b>פירוק</b> הופך אותה לחלקים עצמאיים.' : ''}`;
   $('props').innerHTML = '<div class="fields">' + T.params.map(s => Array.isArray(s[3])
     ? `<label class="wide">${s[1]}<select data-p="${s[0]}">${s[3].map(o => `<option value="${o[0]}" ${el.p[s[0]] === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label>`
     : `<label><span>${s[1]}${s[6] ? ` <small>${s[6]}</small>` : ''}</span><input type="number" data-p="${s[0]}" value="${el.p[s[0]]}" min="${s[3]}" max="${s[4]}" step="${s[5]}"></label>`).join('') +
@@ -365,7 +377,7 @@ function printUI() {
   $('printTitle').textContent = bed ? `בקנה מידה 1:${p.scale} המודל נכנס למשטח של ${bed} מ"מ` : `בקנה מידה 1:${p.scale} המודל גדול ממשטח של 300 מ"מ`;
   $('printFacts').innerHTML = `<div><dt>אורך</dt><dd>${mm[0]} מ"מ</dd></div><div><dt>עומק</dt><dd>${mm[1]} מ"מ</dd></div><div><dt>גובה</dt><dd>${mm[2]} מ"מ</dd></div><div><dt>משטח מינימלי</dt><dd>${bed ? bed + ' מ"מ' : 'לחלק לחלקים'}</dd></div>`;
   const warn = [], has = t => p.els.some(e => e.type === t);
-  if (has('figure') && 50 * k / 1000 < 0.8) warn.push(`דמויות: עובי ${(50 * k / 1000).toFixed(1)} מ"מ. דק מדי, יישברו.`);
+  if (has('figure') && 70 * k / 1000 < 0.8) warn.push(`דמויות: עובי הגפיים ${(70 * k / 1000).toFixed(1)} מ"מ. דק מדי, יישברו.`);
   if ((has('mstand') || has('mic')) && 44 * k / 1000 < 0.8) warn.push(`עמוד תווים ומיקרופון: קוטר ${(44 * k / 1000).toFixed(1)} מ"מ. לא יודפסו.`);
   const fr = p.els.find(e => e.type === 'frame');
   if (fr && fr.p.slits > 0 && 60 * k / 1000 < 0.5) warn.push(`חיתוכי הגלים: רוחב ${(60 * k / 1000).toFixed(1)} מ"מ. ייסגרו בהדפסה.`);
