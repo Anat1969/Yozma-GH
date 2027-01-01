@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>יוזמה: מרעיון למודל מודפס</title>
+<meta name="description" content="יוזמה: כלי שלוקח רעיון עירוני מהשראה ועד מודל תלת ממדי מודפס, ובוחן אותו מול המקום. פיילוט: פתח הנגנים בטיילת משה דיין, אשדוד.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@300;400;600;700&family=Frank+Ruhl+Libre:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23fff'/%3E%3Cpath d='M5 26V6h22l-2 20h-4l1.500-16H9v16z' fill='%238b4a2b'/%3E%3C/svg%3E">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="#cover">יוזמה<span>מרעיון למודל מודפס</span></a>
+  <nav class="tabs" id="tabs">
+    <a href="#open">פתיחה</a>
+    <a href="#model">מודל</a>
+    <a href="#place">מקום</a>
+    <a href="#print">הדפסה</a>
+    <a href="#links">קישורים</a>
+  </nav>
+  <a class="logo" href="#cover" aria-label="כריכה">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 26V6h22l-2 20h-4l1.500-16H9v16z" fill="currentColor"/></svg>
+  </a>
+</header>
+
+<!-- The 3D stage is shared: it is the cover art and the model tool -->
+<div id="stage"><canvas id="gl"></canvas><div class="loading" id="loading">טוען את המודל</div></div>
+
+<main>
+<section id="cover" class="page cover">
+  <div class="cover-text">
+    <p class="kicker">פיילוט ראשון · טיילת משה דיין, אשדוד</p>
+    <h1>המסגרת כבר מחכה לנגן</h1>
+    <p class="vision">רעיון עירוני משכנע כשאפשר <b>להחזיק אותו ביד</b>.
+    יוזמה לוקחת רעיון מ<b>תמונה</b> ל<b>מודל תלת ממדי</b>, בוחנת אותו מול <b>השמש והמקום</b>, ומוציאה <b>ערכת הדפסה</b>.</p>
+    <p class="haiku">פלדה חלודה.<br>בתוכה ים שלם,<br>ומיתר אחד.</p>
+    <div class="actions">
+      <a class="btn primary" href="#open">פתיחה</a>
+      <a class="btn" href="#model">למודל</a>
+      <button class="btn" id="share">שיתוף</button>
+    </div>
+  </div>
+</section>
+
+<section id="open" class="page">
+  <div class="wrap">
+    <h2>ארבע תחנות, מתמונה עד פלסטיק</h2>
+    <p class="lead">הכלי לא מייצר צורה יפה. הוא בונה <b>שרשרת ראיות</b>: מה כבר קיים, מה מוצע, איך זה יושב במקום, ומה מניחים על השולחן בפגישה.</p>
+    <ol class="chain">
+      <li><figure><img src="assets/img/pilot.jpg" alt="הפיילוט שבוצע: מסגרת קורטן, ספסל בטון ומתקן ציור" loading="lazy"><figcaption><b>1. מה כבר נבנה</b><span class="k fact">עובדה</span>פתח הציירים: מרפסת קורטן, ספסל בטון מסובב ומתקן ציור.</figcaption></figure></li>
+      <li><figure><img src="assets/img/idea.jpg" alt="הדמיית פתח הנגנים" loading="lazy"><figcaption><b>2. הרעיון</b><span class="k imagine">דמיון</span>פתח הנגנים: מסגרת של 6 מ' מול השקיעה, במה לנגני רחוב.</figcaption></figure></li>
+      <li><figure class="shot"><a href="#model" class="thumb" id="thumb3d" aria-label="למודל התלת ממדי"></a><figcaption><b>3. המודל</b><span class="k interp">פרשנות</span>התמונה תורגמה למידות: קנה מידה 1:50, עם דמויות לקנה מידה אנושי.</figcaption></figure></li>
+      <li><figure class="shot"><a href="#print" class="thumb parts" aria-label="לערכת ההדפסה"><i></i><i></i><i></i><i></i></a><figcaption><b>4. ההדפסה</b><span class="k hypo">השערה</span>שבעה חלקים בארבעה צבעים. עוד לא הודפס, ולכן ההתאמות הן תכנון.</figcaption></figure></li>
+    </ol>
+    <div class="ba">
+      <div class="ba-frame" id="ba">
+        <img src="assets/img/idea.jpg" alt="המסגרת עם נגן">
+        <div class="ba-top" id="baTop"><img src="assets/img/frame.jpg" alt="המסגרת ריקה"></div>
+        <input type="range" min="0" max="100" value="50" id="baRange" aria-label="לפני ואחרי">
+      </div>
+      <p class="note">גוררים את הקו: <b>המסגרת לבדה</b> מול <b>המסגרת עם נגן</b>. ההבדל בין פסל לבמה הוא אדם אחד.</p>
+    </div>
+  </div>
+</section>
+
+<section id="model" class="page tool">
+  <aside class="panel">
+    <h2 id="sunTitle">השמש בתוך המסגרת</h2>
+    <p class="note" id="sunNote"></p>
+    <div class="ctl">
+      <label>עונה</label>
+      <div class="seg" id="season">
+        <button data-d="172" class="on">קיץ</button>
+        <button data-d="80">אביב וסתיו</button>
+        <button data-d="355">חורף</button>
+      </div>
+    </div>
+    <div class="ctl">
+      <label for="hour">שעה <output id="hourOut"></output></label>
+      <input type="range" id="hour" min="6" max="20" step="0.25" value="18.5">
+    </div>
+    <div class="ctl">
+      <label for="bearing">כיוון הים <output id="bearOut"></output> <span class="k assume">הנחה</span></label>
+      <input type="range" id="bearing" min="250" max="320" step="1" value="290">
+    </div>
+    <dl class="facts" id="sunFacts"></dl>
+    <div class="ctl">
+      <label>מבט</label>
+      <div class="seg" id="views">
+        <button data-v="front" class="on">מהטיילת</button>
+        <button data-v="eye">גובה עין</button>
+        <button data-v="sea">מהים</button>
+        <button data-v="top">מלמעלה</button>
+      </div>
+    </div>
+    <div class="ctl">
+      <div class="seg" id="toggles">
+        <button data-t="people" class="on">אנשים</button>
+        <button data-t="musician" class="on">נגן</button>
+        <button data-t="spin">סיבוב</button>
+      </div>
+    </div>
+    <p class="note">גוררים כדי לסובב, גלגלת כדי להתקרב. הצל מחושב מהגאומטריה וממיקום השמש באשדוד.</p>
+  </aside>
+</section>
+
+<section id="place" class="page">
+  <div class="wrap">
+    <h2 id="placeTitle">המקום מחליט מתי הבמה עובדת</h2>
+    <p class="lead">מקבל החלטות שואל <b>מה זה יעשה למקום</b>. כאן התשובות, וכל אחת מסומנת לפי רמת הוודאות שלה.</p>
+    <div class="grid2">
+      <div>
+        <h3>שקיעה דרך המסגרת, לפי עונה</h3>
+        <table class="tbl" id="seasonTbl"></table>
+        <p class="note">מחושב ממיקום השמש בקו רוחב 31.8 צפון. <span class="k assume">הנחה</span> הים פונה לכיוון 290 מעלות. אפשר לשנות בלשונית המודל, והטבלה מתעדכנת.</p>
+      </div>
+      <div>
+        <h3>תנאי המקום</h3>
+        <ul class="cond">
+          <li><span class="k fact">עובדה</span><b>המסגרת:</b> 6 מ' רוחב לפי תוכנית המיצב. ספסל בטון, חיתוכי לייזר ויסודות.</li>
+          <li><span class="k fact">עובדה</span><b>הפיילוט בפתח הציירים בוצע:</b> קורטן, ספסל ומתקן ציור כבר עומדים בשטח.</li>
+          <li><span class="k interp">פרשנות</span><b>גובה:</b> 2.8 מ' חיצוני ו-2.5 מ' פתח חופשי, נקרא מההדמיה.</li>
+          <li><span class="k interp">פרשנות</span><b>צל:</b> המסגרת פתוחה למערב, ולכן אין בה צל בשעות ההופעה. הצל נופל על הטיילת, לכיוון הקהל.</li>
+          <li><span class="k hypo">השערה</span><b>רוח:</b> בריזת ים מערבית אחר הצהריים. עמוד התווים והמיקרופון חשופים לה. לאמת מול נתוני השירות המטאורולוגי.</li>
+          <li><span class="k hypo">השערה</span><b>שעות פעילות:</b> שעה וחצי לפני השקיעה ועד החשכה. בקיץ בערך 18:00 עד 20:00.</li>
+          <li><span class="k hypo">השערה</span><b>רעש:</b> הים מאחורי הנגן והקהל מולו. קיר הגב הנמוך לא מחזיר קול. לבדוק בשטח עם נגן אמיתי.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="print" class="page">
+  <div class="wrap">
+    <h2>שבעה חלקים, ארבעה צבעים, בסיס אחד</h2>
+    <p class="lead">הבסיס והמסגרת הם <b>המקום</b>. הנגן, העמדות והאנשים הם <b>פריטים מתחלפים</b>: אותו בסיס ישמש גם את הרעיון הבא.</p>
+    <div class="grid2">
+      <table class="tbl" id="partsTbl"></table>
+      <div>
+        <a class="btn primary" href="models/musicians-opening-1-50.3mf" download>הורדת קובץ ההדפסה (3MF)</a>
+        <ol class="steps">
+          <li>פותחים את הקובץ בתוכנת המדפסת. כל חלק כבר מונח על הצד הנכון.</li>
+          <li><b>המסגרת מודפסת הפוכה</b>, כשהגג על המשטח. כך נדרשות הכי מעט תמיכות.</li>
+          <li>הדמויות והעמדות מודפסות <b>בשכבה דקה של 0.12 מ"מ</b> ועם תמיכות.</li>
+          <li>המסגרת והספסל יושבים בשקעים בבסיס. הדמויות נכנסות לכיסים עגולים. טיפת דבק לכל חלק.</li>
+          <li>לאורך החזית חרוט <b>סרגל: חריץ לכל מטר</b>.</li>
+        </ol>
+        <p class="note"><span class="k hypo">השערה</span> המודל עוד לא הודפס. עמודי המיקרופון והתווים דקים ושבירים. מומלץ להדפיס קודם את המסגרת ודמות אחת, ולתת למי שמנוסה בהדפסה לעבור על הקבצים.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="links" class="page">
+  <div class="wrap">
+    <h2>היוזמה מחוברת למשימה</h2>
+    <p class="lead">המודל הוא לא פרויקט נפרד. הוא <b>הפתח הראשון מתוך חמישה</b> במשימת חומת החולות.</p>
+    <div class="cards">
+      <a class="card" href="https://hatayelet-gh.vercel.app/#cover" target="_blank" rel="noopener"><b>הפתחים בחומת החולות</b><span>מעקב ומצגת: מפה, תקציב, ציר זמן והצעת המחיר לעמדת הנגנים.</span></a>
+      <a class="card" href="https://claude.ai/artifact/Sp54JojCBD9x5yQb1ycXad" target="_blank" rel="noopener"><b>קובץ התכנון התלת ממדי</b><span>המודל הפרמטרי: שינוי מידות, בדיקת הדפסה והורדת קבצים. נפתח רק בחשבון של ענת.</span></a>
+      <a class="card" href="https://github.com/Anat1969/Yozma-GH" target="_blank" rel="noopener"><b>הקוד</b><span>Yozma-GH ב-GitHub.</span></a>
+    </div>
+    <h3>מקרא רמות הידע</h3>
+    <p class="legend"><span class="k fact">עובדה</span> מתועד במקור. <span class="k interp">פרשנות</span> נקרא מתמונה או מחושב. <span class="k hypo">השערה</span> צריך לבדוק בשטח. <span class="k imagine">דמיון</span> הדמיה. <span class="k assume">הנחה</span> ערך שאפשר לשנות.</p>
+    <p class="note">מקורות: נתוני המסגרת וספסל הבטון (אריכא, מק"ט 1433) מאפליקציית הפתחים. מידות הספסל במודל נמדדו מתצלום הפיילוט, ולא משרטוט היצרן.</p>
+  </div>
+</section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
