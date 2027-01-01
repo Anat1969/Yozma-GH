@@ -41,10 +41,20 @@ export const TYPES = {
     params: [['r', 'רדיוס', 0.15, 0.03, 5, 0.01, 'מ\''], ['h', 'גובה', 3, 0.05, 30, 0.05, 'מ\'']],
     stretch: { x: 'r', y: 'h', z: 'r' }, dims: p => [p.r * 2, p.h, p.r * 2],
   },
+  pier: {
+    name: 'עמוד נטוי', mat: 'corten', note: 'עמוד פלדה שנוטה לאורך. חלק מהמסגרת, או עצמאי.',
+    params: [['w', 'רוחב', 0.45, 0.05, 5, 0.05, 'מ\''], ['h', 'גובה', 2.68, 0.2, 12, 0.05, 'מ\''], ['d', 'עומק', 1.2, 0.05, 8, 0.05, 'מ\''], ['lean', 'נטייה', 0.25, -2, 2, 0.05, 'מ\'']],
+    stretch: { x: 'w', y: 'h', z: 'd' }, dims: p => [p.w + Math.abs(p.lean), p.h, p.d],
+  },
+  screen: {
+    name: 'לוח חיתוכי גלים', mat: 'corten', note: 'לוח פלדה עם חיתוכי לייזר בצורת גלים.',
+    params: [['w', 'רוחב', 1.05, 0.3, 8, 0.05, 'מ\''], ['h', 'גובה', 2.68, 0.6, 8, 0.05, 'מ\''], ['t', 'עובי', 0.12, 0.02, 0.5, 0.01, 'מ\''], ['slits', 'חיתוכים', 5, 0, 40, 1, '']],
+    stretch: { x: 'w', y: 'h', z: 't' }, dims: p => [p.w, p.h, p.t],
+  },
   figure: {
-    name: 'דמות קנה מידה', mat: 'dark', note: 'צללית שטוחה, כמקובל במקט אדריכלי. נותנת קנה מידה, לא דיוקן.',
+    name: 'דמות קנה מידה', mat: 'dark', note: 'דמות מופשטת בנפח מלא, במידות גוף ממוצעות. נותנת קנה מידה, לא דיוקן.',
     params: [['h', 'גובה', 1.75, 0.8, 2.1, 0.01, 'מ\''], ['pose', 'תנוחה', 'stand', [['stand', 'עומדת'], ['sit', 'יושבת'], ['guitar', 'יושבת עם גיטרה']]]],
-    stretch: { y: 'h' }, dims: p => [0.5 * p.h / 1.75, (p.pose === 'stand' ? 1 : 0.73) * p.h, 0.05],
+    stretch: { y: 'h' }, dims: p => [0.52 * p.h / 1.75, (p.pose === 'stand' ? 1 : 0.745) * p.h, (p.pose === 'stand' ? 0.3 : 0.75) * p.h / 1.75],
   },
   tree: {
     name: 'עץ', mat: 'green', note: 'עץ מופשט: גזע וכתר.',
@@ -75,39 +85,46 @@ function extrude(shapes, depth, z0) {
   g.translate(0, 0, z0); return g;
 }
 
-function buildFrame(p, mat) {
-  const { w, h, d } = p; const t = Math.min(p.t, h / 4, d / 2.2);
-  const s = Math.min(p.screen, w / 2.5), lean = p.lean, pw = Math.min(0.45, w / 5), x0 = -w / 2, x1 = w / 2;
-  const out = [];
-  out.push(M(boxAt(w, t, d, 0, h - t / 2, 0), mat));                       // קורת הגג
-  const pier = new THREE.Shape();                                           // העמוד הנטוי
-  pier.moveTo(x1 - lean - pw, 0); pier.lineTo(x1 - lean, 0); pier.lineTo(x1, h - t); pier.lineTo(x1 - pw, h - t); pier.closePath();
-  out.push(M(extrude(pier, d, -d / 2), mat));
-  // לוח הגלים: תיבת אור חלולה, עם חיתוכים בחזית ובגב
-  const plate = () => {
-    const sh = new THREE.Shape();
-    sh.moveTo(x0, 0); sh.lineTo(x0 + s, 0); sh.lineTo(x0 + s, h - t); sh.lineTo(x0, h - t); sh.closePath();
-    const m = 0.12, n = Math.max(0, Math.min(Math.round(p.slits), Math.floor((s - 2 * m) / 0.13)));
-    const y0 = 0.3, y1 = h - t - 0.3, sw = 0.06, K = 28;
-    for (let i = 0; i < n && y1 - y0 > 0.5; i++) {
-      const cx = x0 + m + (i + 0.5) * (s - 2 * m) / n, L = [], R = [];
-      for (let k = 0; k <= K; k++) {
-        const u = k / K, y = y0 + (y1 - y0) * u, x = cx + (0.012 + 0.055 * u) * Math.sin(y * Math.PI * 2 / 0.9);
-        L.push([x - sw / 2, y]); R.push([x + sw / 2, y]);
-      }
-      const hole = new THREE.Path(); hole.moveTo(...L[0]);
-      L.slice(1).forEach(q => hole.lineTo(...q)); R.reverse().forEach(q => hole.lineTo(...q)); hole.closePath();
-      sh.holes.push(hole);
+function pierGeo(w, h, d, lean) {                    // מקור: מרכז הבסיס
+  const sh = new THREE.Shape(); sh.moveTo(-w / 2, 0); sh.lineTo(w / 2, 0); sh.lineTo(w / 2 + lean, h); sh.lineTo(-w / 2 + lean, h); sh.closePath();
+  return extrude(sh, d, -d / 2);
+}
+function screenGeo(w, h, t, slits) {                   // לוח עם חיתוכי גלים. מקור: מרכז הבסיס
+  const sh = new THREE.Shape(), x0 = -w / 2;
+  sh.moveTo(x0, 0); sh.lineTo(x0 + w, 0); sh.lineTo(x0 + w, h); sh.lineTo(x0, h); sh.closePath();
+  const m = 0.12, n = Math.max(0, Math.min(Math.round(slits), Math.floor((w - 2 * m) / 0.13)));
+  const y0 = 0.3, y1 = h - 0.3, sw = 0.06, K = 28;
+  for (let i = 0; i < n && y1 - y0 > 0.5; i++) {
+    const cx = x0 + m + (i + 0.5) * (w - 2 * m) / n, L = [], R = [];
+    for (let k = 0; k <= K; k++) {
+      const u = k / K, y = y0 + (y1 - y0) * u, x = cx + (0.012 + 0.055 * u) * Math.sin(y * Math.PI * 2 / 0.9);
+      L.push([x - sw / 2, y]); R.push([x + sw / 2, y]);
     }
-    return sh;
-  };
-  out.push(M(extrude(plate(), t, d / 2 - t), mat));
-  out.push(M(extrude(plate(), t, -d / 2), mat));
-  if (d > 2.2 * t) {
-    out.push(M(boxAt(t, h - t, d - 2 * t, x0 + t / 2, (h - t) / 2, 0), mat));
-    out.push(M(boxAt(t, h - t, d - 2 * t, x0 + s - t / 2, (h - t) / 2, 0), mat));
+    const hole = new THREE.Path(); hole.moveTo(...L[0]);
+    L.slice(1).forEach(q => hole.lineTo(...q)); R.reverse().forEach(q => hole.lineTo(...q)); hole.closePath();
+    sh.holes.push(hole);
   }
+  return extrude(sh, t, -t / 2);
+}
+// חלקי המסגרת, כאלמנטים עצמאיים במערכת הצירים של המסגרת. משמש גם לבנייה וגם לפירוק.
+export function frameParts(p) {
+  const { w, h, d } = p, t = Math.min(p.t, h / 4, d / 2.2), s = Math.min(p.screen, w / 2.5), pw = Math.min(0.45, w / 5), x0 = -w / 2, H = h - t;
+  const out = [
+    { type: 'box', x: 0, y: H, z: 0, p: { w, h: t, d } },
+    { type: 'pier', x: w / 2 - p.lean - pw / 2, y: 0, z: 0, p: { w: pw, h: H, d, lean: p.lean } },
+    { type: 'screen', x: x0 + s / 2, y: 0, z: d / 2 - t / 2, p: { w: s, h: H, t, slits: p.slits } },
+    { type: 'screen', x: x0 + s / 2, y: 0, z: -d / 2 + t / 2, p: { w: s, h: H, t, slits: p.slits } },
+  ];
+  if (d > 2.2 * t) out.push({ type: 'box', x: x0 + t / 2, y: 0, z: 0, p: { w: t, h: H, d: d - 2 * t } }, { type: 'box', x: x0 + s - t / 2, y: 0, z: 0, p: { w: t, h: H, d: d - 2 * t } });
   return out;
+}
+function partGeo(q) {
+  if (q.type === 'box') return boxAt(q.p.w, q.p.h, q.p.d, 0, q.p.h / 2, 0);
+  if (q.type === 'pier') return pierGeo(q.p.w, q.p.h, q.p.d, q.p.lean);
+  return screenGeo(q.p.w, q.p.h, q.p.t, q.p.slits);
+}
+function buildFrame(p, mat) {
+  return frameParts(p).map(q => { const g = partGeo(q); g.translate(q.x, q.y, q.z); return M(g, mat); });
 }
 
 // ספסל מסובב: חתך ריבועי שמסתובב סביב הקצה האחורי התחתון, בחלק השני של האורך.
@@ -135,29 +152,69 @@ function buildBench(p, mat) {
   return [M(g, mat)];
 }
 
-function bodyShape(pts) {
-  const sh = new THREE.Shape(); sh.moveTo(...pts[0]); pts.slice(1).forEach(q => sh.lineTo(...q));
-  [...pts].reverse().forEach(([x, y]) => sh.lineTo(-x, y)); sh.closePath(); return sh;
-}
-function buildFigure(p, mat) {
-  const k = p.h / 1.75, T = 0.05, shapes = [];
-  const head = y => { const c = new THREE.Shape(); c.absarc(0, y, 0.105, 0, Math.PI * 2); return c; };
-  if (p.pose === 'stand') {
-    const half = [[0, 0.82], [0.035, 0], [0.13, 0], [0.15, 0.06], [0.125, 0.45], [0.16, 0.84], [0.185, 0.95], [0.175, 1.08], [0.2, 1.25], [0.225, 1.42], [0.055, 1.47], [0.055, 1.53]];
-    shapes.push(bodyShape(half), head(1.645));
-  } else {
-    const half = [[0, 0.5], [0.05, 0], [0.13, 0], [0.14, 0.42], [0.22, 0.44], [0.22, 0.58], [0.175, 0.62], [0.2, 0.82], [0.225, 0.99], [0.055, 1.04], [0.055, 1.1]];
-    shapes.push(bodyShape(half), head(1.215));
-    if (p.pose === 'guitar') {
-      const b = new THREE.Shape(); b.absellipse(0.1, 0.66, 0.2, 0.15, 0, Math.PI * 2, false, -0.35);
-      const n = new THREE.Shape(); n.moveTo(-0.02, 0.69); n.lineTo(-0.5, 0.9); n.lineTo(-0.49, 0.94); n.lineTo(-0.01, 0.73); n.closePath();
-      const g2 = extrude([b, n], T * 1.6, -T * 0.8); g2.scale(k, k, 1);
-      const body = extrude(shapes, T, -T / 2); body.scale(k, k, 1);
-      return [M(body, mat), M(g2, mat)];
-    }
+// צינור מתחדד לאורך קו שבור: גפיים וצוואר. מחזיר גוף סגור.
+function tube(pts, radii, seg = 12) {
+  const P = pts.map(a => new THREE.Vector3(...a)), pos = [], idx = [], n = P.length;
+  for (let i = 0; i < n; i++) {
+    const dir = new THREE.Vector3().subVectors(P[Math.min(i + 1, n - 1)], P[Math.max(i - 1, 0)]).normalize();
+    const ref = Math.abs(dir.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+    const u = new THREE.Vector3().crossVectors(dir, ref).normalize(), v = new THREE.Vector3().crossVectors(dir, u);
+    for (let k = 0; k < seg; k++) { const a = k / seg * Math.PI * 2, q = P[i].clone().addScaledVector(u, Math.cos(a) * radii[i]).addScaledVector(v, Math.sin(a) * radii[i]); pos.push(q.x, q.y, q.z); }
   }
-  const g = extrude(shapes, T, -T / 2); g.scale(k, k, 1);
-  return [M(g, mat)];
+  for (let i = 0; i < n - 1; i++) for (let k = 0; k < seg; k++) { const a = i * seg + k, b = i * seg + (k + 1) % seg, c = a + seg, d = b + seg; idx.push(a, c, b, b, c, d); }
+  const c0 = pos.length / 3; pos.push(P[0].x, P[0].y, P[0].z, P[n - 1].x, P[n - 1].y, P[n - 1].z);
+  for (let k = 0; k < seg; k++) { idx.push(c0, k, (k + 1) % seg); idx.push(c0 + 1, (n - 1) * seg + (k + 1) % seg, (n - 1) * seg + k); }
+  return closed(pos, idx);
+}
+// גוף מחתכים אליפטיים אופקיים: [גובה, רדיוס לרוחב, רדיוס לעומק, הסטה לעומק]
+function torso(sec, seg = 16) {
+  const pos = [], idx = [], n = sec.length;
+  sec.forEach(([y, rx, rz, z = 0]) => { for (let k = 0; k < seg; k++) { const a = k / seg * Math.PI * 2; pos.push(Math.cos(a) * rx, y, z + Math.sin(a) * rz); } });
+  for (let i = 0; i < n - 1; i++) for (let k = 0; k < seg; k++) { const a = i * seg + k, b = i * seg + (k + 1) % seg, c = a + seg, d = b + seg; idx.push(a, c, b, b, c, d); }
+  const c0 = pos.length / 3; pos.push(0, sec[0][0], sec[0][3] || 0, 0, sec[n - 1][0], sec[n - 1][3] || 0);
+  for (let k = 0; k < seg; k++) { idx.push(c0, k, (k + 1) % seg); idx.push(c0 + 1, (n - 1) * seg + (k + 1) % seg, (n - 1) * seg + k); }
+  return closed(pos, idx);
+}
+function closed(pos, idx) {
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  let vol = 0; const v = i => new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
+  for (let i = 0; i < idx.length; i += 3) vol += v(idx[i]).dot(new THREE.Vector3().crossVectors(v(idx[i + 1]), v(idx[i + 2])));
+  if (vol < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function ellipsoid(rx, ry, rz, x, y, z) { const g = new THREE.SphereGeometry(1, 18, 12); g.scale(rx, ry, rz); g.translate(x, y, z); return g; }
+
+// דמות קנה מידה בנפח מלא. מידות גוף לגובה 1.75 מ', ומשם בקנה מידה. פונה לכיוון Z חיובי.
+function buildFigure(p, mat) {
+  const k = p.h / 1.75, G = [];
+  if (p.pose === 'stand') {
+    G.push(torso([[0.9, 0.165, 0.105], [1.0, 0.16, 0.11], [1.12, 0.135, 0.095], [1.3, 0.17, 0.11], [1.42, 0.19, 0.1], [1.48, 0.12, 0.075], [1.52, 0.055, 0.055]]));
+    [-1, 1].forEach(sd => {
+      G.push(tube([[sd * 0.085, 0.96, 0], [sd * 0.09, 0.52, 0.01], [sd * 0.095, 0.09, -0.01]], [0.085, 0.058, 0.042]));
+      G.push(ellipsoid(0.048, 0.04, 0.12, sd * 0.095, 0.04, 0.04));
+      G.push(tube([[sd * 0.205, 1.42, 0], [sd * 0.235, 1.12, -0.01], [sd * 0.23, 0.84, 0.04]], [0.05, 0.042, 0.034]));
+    });
+    G.push(tube([[0, 1.5, 0], [0, 1.58, 0.005]], [0.052, 0.048]), ellipsoid(0.088, 0.112, 0.1, 0, 1.655, 0.01));
+  } else {
+    const d = -0.44;                                                       // גובה המושב: 0.46 מ'
+    G.push(torso([[0.9 + d, 0.17, 0.12], [1.0 + d, 0.16, 0.11], [1.12 + d, 0.135, 0.095], [1.3 + d, 0.17, 0.11, 0.015], [1.42 + d, 0.19, 0.1, 0.03], [1.48 + d, 0.12, 0.075, 0.035], [1.52 + d, 0.055, 0.055, 0.035]]));
+    [-1, 1].forEach(sd => {
+      G.push(tube([[sd * 0.09, 0.53, 0.02], [sd * 0.1, 0.53, 0.45], [sd * 0.1, 0.5, 0.47], [sd * 0.1, 0.09, 0.44]], [0.085, 0.062, 0.06, 0.042]));
+      G.push(ellipsoid(0.048, 0.04, 0.12, sd * 0.1, 0.04, 0.5));
+    });
+    if (p.pose === 'guitar') {
+      G.push(tube([[-0.205, 0.98, 0.03], [-0.3, 0.8, 0.12], [-0.42, 0.88, 0.27]], [0.05, 0.042, 0.034]));     // יד על הצוואר של הגיטרה
+      G.push(tube([[0.205, 0.98, 0.03], [0.27, 0.76, 0.14], [0.12, 0.68, 0.25]], [0.05, 0.042, 0.034]));       // יד על המיתרים
+    } else [-1, 1].forEach(sd => G.push(tube([[sd * 0.205, 0.98, 0.03], [sd * 0.23, 0.72, 0.08], [sd * 0.16, 0.6, 0.3]], [0.05, 0.042, 0.034])));
+    G.push(tube([[0, 1.06, 0.035], [0, 1.14, 0.04]], [0.052, 0.048]), ellipsoid(0.088, 0.112, 0.1, 0, 1.215, 0.045));
+  }
+  const out = G.map(g => { g.scale(k, k, k); return M(g, mat); });
+  if (p.pose === 'guitar') {
+    const b = new THREE.Shape(); b.absellipse(0.07, 0, 0.13, 0.155, 0, Math.PI * 2); const b2 = new THREE.Shape(); b2.absellipse(-0.1, 0, 0.1, 0.12, 0, Math.PI * 2);
+    const body = extrude([b, b2], 0.09, -0.045), neck = boxAt(0.52, 0.045, 0.03, -0.44, 0, 0);
+    [body, neck].forEach(g => { g.rotateZ(-0.38); g.translate(0.1, 0.66, 0.24); g.scale(k, k, k); out.push(M(g, 'wood')); });
+  }
+  return out;
 }
 
 function buildTree(p, mat) {
@@ -190,6 +247,8 @@ export function buildMeshes(el) {
     case 'box': return [M(boxAt(p.w, p.h, p.d, 0, p.h / 2, 0), mat)];
     case 'cyl': { const g = new THREE.CylinderGeometry(p.r, p.r, p.h, 32); g.translate(0, p.h / 2, 0); return [M(g, mat)]; }
     case 'figure': return buildFigure(p, mat);
+    case 'pier': return [M(pierGeo(p.w, p.h, p.d, p.lean), mat)];
+    case 'screen': return [M(screenGeo(p.w, p.h, p.t, p.slits), mat)];
     case 'tree': return buildTree(p, mat);
     case 'mstand': return buildStand(p, mat, false);
     case 'mic': return buildStand(p, mat, true);
@@ -231,12 +290,12 @@ export const hhmm = h => { const m = Math.round(h * 60); return String(Math.floo
 export function pilot() {
   const e = (type, x, z, rot, p = {}, extra = {}) => ({ id: type + '-' + Math.random().toString(36).slice(2, 7), type, x, z, y: 0, rot, mat: TYPES[type].mat, p: { ...defaults(type), ...p }, ...extra });
   return {
-    id: 'p:pilot-musicians', pilot: true, name: 'פתח הנגנים, טיילת משה דיין', scale: 50, site: { w: 9, d: 4.4 }, bearing: 290,
+    id: 'p:pilot-musicians', pilot: true, v: 2, name: 'פתח הנגנים, טיילת משה דיין', scale: 50, site: { w: 9, d: 4.4 }, bearing: 290,
     notes: '', conds: true,
     els: [
       e('frame', 0, -0.6, 0), e('bench', -0.1, -0.4, 0),
       e('wall', -3.75, -0.6, 0, { len: 1.5, h: 0.8, t: 0.6 }), e('wall', 3.75, -0.6, 0, { len: 1.5, h: 0.8, t: 0.6 }),
-      e('figure', -0.75, -0.05, 0, { pose: 'guitar' }), e('mstand', -0.1, 0.4, 0), e('mic', -0.35, 0.3, 0),
+      e('figure', -0.75, -0.32, 0, { pose: 'guitar' }), e('mstand', -0.1, 0.4, 0), e('mic', -0.35, 0.3, 0),
       e('figure', -1.9, 1.1, 0), e('figure', 1.8, 1.2, 0), e('figure', 2.2, 1.25, 0, { h: 1.15 }),
     ],
   };
