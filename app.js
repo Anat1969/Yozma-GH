@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { TransformControls } from './vendor/TransformControls.js';
 import { STLExporter } from './vendor/STLExporter.js';
-import { MATS, TYPES, defaults, buildMeshes, SEASONS, sunAt, sunsetHour, rel, inFrame, frameWindow, hhmm, rad, pilot, frameParts } from './lib.js';
+import { MATS, TYPES, defaults, buildMeshes, SEASONS, sunAt, sunsetHour, rel, inFrame, frameWindow, hhmm, rad, pilot, partsOf } from './lib.js';
 
 const SB = 'https://cbhexpybdggwzyakgagd.supabase.co/rest/v1/yozma_state';
 const KEY = 'sb_publishable_1KSwG6rqTzBSHmI2RxX6Fw_EEcuKzk3'; // מפתח ציבורי, הטבלה מוגנת בכללי שורה
@@ -177,15 +177,16 @@ function add(type) {
   toolbar();
 }
 function duplicate() { const el = selEl(); if (!el) return; change(() => { const c = JSON.parse(JSON.stringify(el)); c.id = el.type + '-' + Math.random().toString(36).slice(2, 7); c.x += 0.5; c.z += 0.5; P().els.push(c); state.sel = c.id; }); }
-// פירוק: המסגרת הופכת לחלקים עצמאיים, וכל חלק נערך לבד
+// פירוק: כל אלמנט הופך לחלקים עצמאיים, וכל חלק נערך לבד
 function explode() {
-  const el = selEl(); if (!el || el.type !== 'frame') return;
+  const el = selEl(), raw = el && partsOf(el); if (!raw || raw.length < 2) return;
   change(() => {
-    const a = (el.rot || 0) * rad, c = Math.cos(a), sn = Math.sin(a);
-    const parts = frameParts(el.p).map(q => ({ id: q.type + '-' + Math.random().toString(36).slice(2, 7), type: q.type, x: round(el.x + q.x * c + q.z * sn, 0.01), z: round(el.z - q.x * sn + q.z * c, 0.01), y: round((el.y || 0) + q.y, 0.01), rot: el.rot || 0, mat: el.mat, p: Object.fromEntries(Object.entries({ ...defaults(q.type), ...q.p }).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(3) : v])) }));
+    const ang = (el.rot || 0) * rad, c = Math.cos(ang), sn = Math.sin(ang);
+    const parts = raw.map(q => ({ id: q.type + '-' + Math.random().toString(36).slice(2, 7), type: q.type, x: round(el.x + q.x * c + q.z * sn, 0.001), z: round(el.z - q.x * sn + q.z * c, 0.001), y: round((el.y || 0) + q.y, 0.001), rot: el.rot || 0, mat: q.mat || el.mat,
+      p: Object.fromEntries(Object.entries({ ...defaults(q.type), ...q.p }).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(4) : v])) }));
     P().els.splice(P().els.indexOf(el), 1, ...parts); state.sel = parts[0].id;
   });
-  toast('המסגרת פורקה ל-' + (P().els.filter(e => ['pier', 'screen'].includes(e.type)).length + 3) + ' חלקים. כל חלק נבחר ונערך לבד.');
+  toast(TYPES[el.type].name + ': פורק ל-' + raw.length + ' חלקים. כל חלק נבחר ונערך לבד.');
 }
 function remove() { if (!selEl()) return; change(() => { P().els = P().els.filter(e => e.id !== state.sel); state.sel = null; }); }
 
@@ -267,7 +268,7 @@ function toolbar() {
   const v = (k, text) => `<button data-v="${k}" class="txt ${state.view === k ? 'on' : ''}">${text}</button>`;
   $('toolbar').innerHTML =
     `<div class="tg">${b('select', 'select', 'בחירה', state.mode === 'select')}${b('move', 'move', 'הזזה', state.mode === 'move')}${b('rotate', 'rotate', 'סיבוב', state.mode === 'rotate')}${b('stretch', 'stretch', 'מתיחה', state.mode === 'stretch')}</div>` +
-    `<div class="tg">${b('undo', 'undo', 'ביטול', 0, !hist.undo.length)}${b('redo', 'redo', 'חזרה', 0, !hist.redo.length)}${b('copy', 'copy', 'שכפול', 0, !state.sel)}${b('explode', 'explode', 'פירוק', 0, !(selEl() && selEl().type === 'frame'))}${b('trash', 'trash', 'מחיקה', 0, !state.sel)}</div>` +
+    `<div class="tg">${b('undo', 'undo', 'ביטול', 0, !hist.undo.length)}${b('redo', 'redo', 'חזרה', 0, !hist.redo.length)}${b('copy', 'copy', 'שכפול', 0, !state.sel)}${b('explode', 'explode', 'פירוק', 0, !(selEl() && selEl().type !== 'solid'))}${b('trash', 'trash', 'מחיקה', 0, !state.sel)}</div>` +
     `<div class="tg">${v('persp', 'פרספקטיבה')}${v('plan', 'תוכנית')}${v('front', 'חזית')}${v('side', 'חתך צד')}</div>` +
     `<div class="tg">${b('dims', 'dims', 'מידות', state.dims)}<button data-a="style" class="txt on">${state.style === 'maq' ? 'מקט לבן' : 'חומרים'}</button></div>`;
 }
@@ -295,7 +296,7 @@ function props() {
   }
   const T = TYPES[el.type], [wx, hy, dz] = T.dims(el.p);
   $('studioTitle').textContent = `${T.name}: ${f2(wx)} × ${f2(dz)} × ${f2(hy)} מ'`;
-  $('studioNote').innerHTML = `<span class="k ${el.type === 'bench' || el.type === 'figure' ? 'interp' : ['frame', 'pier', 'screen'].includes(el.type) && false || el.type === 'frame' ? 'fact' : 'assume'}">${el.type === 'bench' || el.type === 'figure' ? 'פרשנות' : el.type === 'frame' ? 'עובדה' : 'הנחה'}</span>${T.note}${el.type === 'frame' ? ' <b>פירוק</b> הופך אותה לחלקים עצמאיים.' : ''}`;
+  $('studioNote').innerHTML = `<span class="k ${el.type === 'bench' || el.type === 'figure' ? 'interp' : ['frame', 'pier', 'screen'].includes(el.type) && false || el.type === 'frame' ? 'fact' : 'assume'}">${el.type === 'bench' || el.type === 'figure' ? 'פרשנות' : el.type === 'frame' ? 'עובדה' : 'הנחה'}</span>${T.note}${el.type === 'solid' ? ' מקור: ' + TYPES[el.p.src.type].name + '.' : ' <b>פירוק</b> מפריד לחלקים עצמאיים.'}`;
   $('props').innerHTML = '<div class="fields">' + T.params.map(s => Array.isArray(s[3])
     ? `<label class="wide">${s[1]}<select data-p="${s[0]}">${s[3].map(o => `<option value="${o[0]}" ${el.p[s[0]] === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label>`
     : `<label><span>${s[1]}${s[6] ? ` <small>${s[6]}</small>` : ''}</span><input type="number" data-p="${s[0]}" value="${el.p[s[0]]}" min="${s[3]}" max="${s[4]}" step="${s[5]}"></label>`).join('') +
@@ -316,7 +317,7 @@ $('props').addEventListener('change', e => {
     change(() => { if (ds.p) el.p[ds.p] = val; else el[ds.k] = val; });
   }, 0);
 });
-$('lib').innerHTML = Object.entries(TYPES).map(([k, T]) => `<button data-t="${k}"><i style="background:#${MATS[T.mat].color.toString(16).padStart(6, '0')}"></i>${T.name}</button>`).join('');
+$('lib').innerHTML = Object.entries(TYPES).filter(([, T]) => !T.hidden).map(([k, T]) => `<button data-t="${k}"><i style="background:#${MATS[T.mat].color.toString(16).padStart(6, '0')}"></i>${T.name}</button>`).join('');
 $('lib').addEventListener('click', e => { const b = e.target.closest('button'); if (b) add(b.dataset.t); });
 
 function sunUI() {
@@ -441,7 +442,7 @@ $('importFile').addEventListener('change', async e => {
   e.target.value = '';
 });
 
-$('srcList').innerHTML = Object.values(TYPES).map(T => `<li><b>${T.name}:</b> ${T.note}</li>`).join('');
+$('srcList').innerHTML = Object.values(TYPES).filter(T => !T.hidden).map(T => `<li><b>${T.name}:</b> ${T.note}</li>`).join('');
 
 // ---------- רענון וניווט ----------
 function refresh() {
