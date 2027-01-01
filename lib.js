@@ -23,7 +23,7 @@ export const TYPES = {
   },
   bench: {
     name: 'ספסל בטון מסובב', mat: 'concrete', note: 'אריכא, בטון מסובב, מק"ט 1433. המידות נמדדו מתצלום, לא משרטוט יצרן.',
-    params: [['len', 'אורך', 3, 1, 6, 0.05, 'מ\''], ['sec', 'חתך', 0.5, 0.3, 0.8, 0.01, 'מ\''], ['twist', 'סיבוב', 16, 0, 45, 1, '°']],
+    params: [['len', 'אורך', 3, 0.3, 6, 0.05, 'מ\''], ['sec', 'חתך', 0.5, 0.3, 0.8, 0.01, 'מ\''], ['twist', 'סיבוב בקצה', 16, 0, 45, 0.5, '°'], ['twist0', 'סיבוב בהתחלה', 0, 0, 45, 0.5, '°'], ['straight', 'חלק ישר', 0.4, 0, 1, 0.05, 'יחס']],
     stretch: { x: 'len' }, dims: p => [p.len, p.sec, p.sec],
   },
   wall: {
@@ -40,6 +40,11 @@ export const TYPES = {
     name: 'עמוד', mat: 'white', note: 'גליל: עמוד, עמוד תאורה או בסיס.',
     params: [['r', 'רדיוס', 0.15, 0.03, 5, 0.01, 'מ\''], ['h', 'גובה', 3, 0.05, 30, 0.05, 'מ\'']],
     stretch: { x: 'r', y: 'h', z: 'r' }, dims: p => [p.r * 2, p.h, p.r * 2],
+  },
+  solid: {
+    name: 'חלק', mat: 'white', hidden: true, note: 'חלק שפורק מאלמנט אחר. נמתח, מוזז ונמחק לבד.',
+    params: [['sx', 'מתיחה לרוחב', 1, 0.1, 10, 0.05, '×'], ['sy', 'מתיחה לגובה', 1, 0.1, 10, 0.05, '×'], ['sz', 'מתיחה לעומק', 1, 0.1, 10, 0.05, '×']],
+    stretch: { x: 'sx', y: 'sy', z: 'sz' }, dims: p => [p.bw * p.sx, p.bh * p.sy, p.bd * p.sz],
   },
   pier: {
     name: 'עמוד נטוי', mat: 'corten', note: 'עמוד פלדה שנוטה לאורך. חלק מהמסגרת, או עצמאי.',
@@ -129,9 +134,9 @@ function buildFrame(p, mat) {
 
 // ספסל מסובב: חתך ריבועי שמסתובב סביב הקצה האחורי התחתון, בחלק השני של האורך.
 function buildBench(p, mat) {
-  const L = p.len, s = p.sec, N = 28, A = THREE.MathUtils.degToRad(p.twist);
+  const L = p.len, s = p.sec, N = 28, A = THREE.MathUtils.degToRad(p.twist), A0 = THREE.MathUtils.degToRad(p.twist0 || 0), st = p.straight ?? 0.4;
   const ring = i => {
-    const u = i / N, x = -L / 2 + L * u, k = Math.max(0, (u - 0.4) / 0.6), a = A * k * k * (3 - 2 * k);
+    const u = i / N, x = -L / 2 + L * u, k = st >= 1 ? 0 : Math.max(0, (u - st) / (1 - st)), a = A0 + (A - A0) * k * k * (3 - 2 * k);
     return [[0, 0], [s, 0], [s, s], [0, s]].map(([z, y]) => new THREE.Vector3(x, z * Math.sin(a) + y * Math.cos(a), -s / 2 + z * Math.cos(a) - y * Math.sin(a)));
   };
   const v = [], tri = (a, b, c) => v.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
@@ -247,6 +252,11 @@ export function buildMeshes(el) {
     case 'box': return [M(boxAt(p.w, p.h, p.d, 0, p.h / 2, 0), mat)];
     case 'cyl': { const g = new THREE.CylinderGeometry(p.r, p.r, p.h, 32); g.translate(0, p.h / 2, 0); return [M(g, mat)]; }
     case 'figure': return buildFigure(p, mat);
+    case 'solid': {
+      const src = buildMeshes({ type: p.src.type, p: p.src.p, mat })[p.i]; if (!src) return [];
+      const g = src.geometry; g.computeBoundingBox(); const b = g.boundingBox, c = b.getCenter(new THREE.Vector3());
+      g.translate(-c.x, -b.min.y, -c.z); g.scale(p.sx, p.sy, p.sz); const m = M(g, mat); m.userData.edgeAngle = src.userData.edgeAngle; return [m];
+    }
     case 'pier': return [M(pierGeo(p.w, p.h, p.d, p.lean), mat)];
     case 'screen': return [M(screenGeo(p.w, p.h, p.t, p.slits), mat)];
     case 'tree': return buildTree(p, mat);
@@ -299,4 +309,35 @@ export function pilot() {
       e('figure', -1.9, 1.1, 0), e('figure', 1.8, 1.2, 0), e('figure', 2.2, 1.25, 0, { h: 1.15 }),
     ],
   };
+}
+
+// ---------- פירוק: כל אלמנט מתפרק לחלקיו, ואלמנט פשוט נחתך לשניים ----------
+// מחזיר חלקים במערכת הצירים של האלמנט, או null כשאין מה לפרק.
+export function partsOf(el) {
+  const p = el.p;
+  switch (el.type) {
+    case 'frame': return frameParts(p);
+    case 'wall': return [-1, 1].map(s => ({ type: 'wall', x: s * p.len / 4, y: 0, z: 0, p: { ...p, len: p.len / 2 } }));
+    case 'box': return p.w >= p.d
+      ? [-1, 1].map(s => ({ type: 'box', x: s * p.w / 4, y: 0, z: 0, p: { ...p, w: p.w / 2 } }))
+      : [-1, 1].map(s => ({ type: 'box', x: 0, y: 0, z: s * p.d / 4, p: { ...p, d: p.d / 2 } }));
+    case 'cyl': return [0, 1].map(i => ({ type: 'cyl', x: 0, y: i * p.h / 2, z: 0, p: { ...p, h: p.h / 2 } }));
+    case 'pier': return [0, 1].map(i => ({ type: 'pier', x: i * p.lean / 2, y: i * p.h / 2, z: 0, p: { ...p, h: p.h / 2, lean: p.lean / 2 } }));
+    case 'screen': return [-1, 1].map(s => ({ type: 'screen', x: s * p.w / 4, y: 0, z: 0, p: { ...p, w: p.w / 2, slits: s < 0 ? Math.ceil(p.slits / 2) : Math.floor(p.slits / 2) } }));
+    case 'bench': {
+      const st = p.straight ?? 0.4, a0 = p.twist0 || 0;
+      if (st > 0.02 && st < 0.98 && !a0) return [
+        { type: 'box', mat: el.mat, x: -p.len / 2 + st * p.len / 2, y: 0, z: 0, p: { w: st * p.len, h: p.sec, d: p.sec } },
+        { type: 'bench', x: -p.len / 2 + st * p.len + (1 - st) * p.len / 2, y: 0, z: 0, p: { ...p, len: (1 - st) * p.len, straight: 0 } }];
+      const mid = st >= 0.5 ? a0 : a0 + (p.twist - a0) * (k => k * k * (3 - 2 * k))((0.5 - st) / (1 - st));
+      return [
+        { type: 'bench', x: -p.len / 4, y: 0, z: 0, p: { ...p, len: p.len / 2, twist: mid, straight: Math.min(1, st * 2) } },
+        { type: 'bench', x: p.len / 4, y: 0, z: 0, p: { ...p, len: p.len / 2, twist0: mid, straight: Math.max(0, st * 2 - 1) } }];
+    }
+    case 'solid': return null;
+    default: return buildMeshes(el).map((m, i) => {       // דמות, עץ, עמוד תווים, מיקרופון: כל גוף הופך לחלק
+      m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox, c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
+      return { type: 'solid', mat: m.userData.mat, x: c.x, y: b.min.y, z: c.z, p: { src: { type: el.type, p: { ...p } }, i, bw: sz.x, bh: sz.y, bd: sz.z, sx: 1, sy: 1, sz: 1 } };
+    });
+  }
 }
