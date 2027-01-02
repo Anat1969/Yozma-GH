@@ -41,6 +41,11 @@ export const TYPES = {
     params: [['r', 'רדיוס', 0.15, 0.03, 5, 0.01, 'מ\''], ['h', 'גובה', 3, 0.05, 30, 0.05, 'מ\'']],
     stretch: { x: 'r', y: 'h', z: 'r' }, dims: p => [p.r * 2, p.h, p.r * 2],
   },
+  poly: {
+    name: 'גוף משורטט', mat: 'white', hidden: true, note: 'מתאר ששורטט על המגרש ונמשך לגובה. משיכה על פאה צדדית מזיזה את הדופן.',
+    params: [['h', 'גובה', 0.05, 0.02, 30, 0.05, 'מ\'']],
+    stretch: { y: 'h' }, dims: p => { const xs = p.pts.map(q => q[0]), zs = p.pts.map(q => q[1]); return [Math.max(...xs) - Math.min(...xs), p.h, Math.max(...zs) - Math.min(...zs)]; },
+  },
   solid: {
     name: 'חלק', mat: 'white', hidden: true, note: 'חלק שפורק מאלמנט אחר. נמתח, מוזז ונמחק לבד.',
     params: [['sx', 'מתיחה לרוחב', 1, 0.1, 10, 0.05, '×'], ['sy', 'מתיחה לגובה', 1, 0.1, 10, 0.05, '×'], ['sz', 'מתיחה לעומק', 1, 0.1, 10, 0.05, '×']],
@@ -252,6 +257,10 @@ export function buildMeshes(el) {
     case 'box': return [M(boxAt(p.w, p.h, p.d, 0, p.h / 2, 0), mat)];
     case 'cyl': { const g = new THREE.CylinderGeometry(p.r, p.r, p.h, 32); g.translate(0, p.h / 2, 0); return [M(g, mat)]; }
     case 'figure': return buildFigure(p, mat);
+    case 'poly': {
+      const sh = new THREE.Shape(); p.pts.forEach((q, i) => i ? sh.lineTo(q[0], -q[1]) : sh.moveTo(q[0], -q[1])); sh.closePath();
+      const g = new THREE.ExtrudeGeometry(sh, { depth: p.h, bevelEnabled: false }); g.rotateX(-Math.PI / 2); const m = M(g, mat); m.userData.edgeAngle = 1; return [m];
+    }
     case 'solid': {
       const src = buildMeshes({ type: p.src.type, p: p.src.p, mat })[p.i]; if (!src) return [];
       const g = src.geometry; g.computeBoundingBox(); const b = g.boundingBox, c = b.getCenter(new THREE.Vector3());
@@ -334,7 +343,7 @@ export function partsOf(el) {
         { type: 'bench', x: -p.len / 4, y: 0, z: 0, p: { ...p, len: p.len / 2, twist: mid, straight: Math.min(1, st * 2) } },
         { type: 'bench', x: p.len / 4, y: 0, z: 0, p: { ...p, len: p.len / 2, twist0: mid, straight: Math.max(0, st * 2 - 1) } }];
     }
-    case 'solid': return null;
+    case 'solid': case 'poly': return null;
     default: return buildMeshes(el).map((m, i) => {       // דמות, עץ, עמוד תווים, מיקרופון: כל גוף הופך לחלק
       m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox, c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
       return { type: 'solid', mat: m.userData.mat, x: c.x, y: b.min.y, z: c.z, p: { src: { type: el.type, p: { ...p } }, i, bw: sz.x, bh: sz.y, bd: sz.z, sx: 1, sy: 1, sz: 1 } };

@@ -149,7 +149,7 @@ function rebuildOverlay() {
 }
 function attach() {
   const g = state.sel && groupOf(state.sel);
-  if (!g || state.mode === 'select' || state.page !== 'studio') { tc.detach(); return; }
+  if (!g || !['move', 'rotate', 'stretch'].includes(state.mode) || state.page !== 'studio') { tc.detach(); return; }
   tc.setMode({ move: 'translate', rotate: 'rotate', stretch: 'scale' }[state.mode]);
   const st = TYPES[selEl().type].stretch;
   tc.showX = state.mode === 'rotate' ? false : state.mode === 'stretch' ? !!st.x : true;
@@ -168,7 +168,7 @@ function undo(dir) {
   if (!selEl()) state.sel = null; commit();
 }
 function select(id) { state.sel = id; rebuildOverlay(); attach(); refresh(); }
-function setMode(m) { state.mode = m; attach(); toolbar(); }
+function setMode(m) { state.mode = m; draw.pts = []; sketch.clear(); canvas.style.cursor = m === 'line' || m === 'pull' ? 'crosshair' : ''; attach(); toolbar(); if (m === 'line') toast('קו: לחיצות על המגרש מסמנות פינות. לחיצה על הפינה הראשונה סוגרת את המתאר.'); if (m === 'pull') toast('משיכה: תופסים פאה וגוררים אותה החוצה או פנימה.'); }
 function add(type) {
   change(() => {
     const el = { id: type + '-' + Math.random().toString(36).slice(2, 7), type, x: 0, z: round(P().site.d / 4, 0.05), y: 0, rot: 0, mat: TYPES[type].mat, p: defaults(type) };
@@ -210,9 +210,100 @@ tc.addEventListener('dragging-changed', e => {
 tc.addEventListener('change', () => { if (box) box.update(); });
 
 const ray = new THREE.Raycaster(); let down = null;
+const aim = e => { const r = canvas.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam); return ray; };
+const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; stage.appendChild(tip);
+function showTip(e, text) { const r = stage.getBoundingClientRect(); tip.textContent = text; tip.hidden = false; tip.style.left = (e.clientX - r.left + 14) + 'px'; tip.style.top = (e.clientY - r.top + 14) + 'px'; }
+
+// ---------- קו: שרטוט מתאר סגור על המגרש, שהופך לגוף ----------
+const draw = { pts: [] }, sketch = new THREE.Group(); scene.add(sketch);
+const skMat = new THREE.LineBasicMaterial({ color: 0x8a4a2b, depthTest: false }), skDot = new THREE.PointsMaterial({ color: 0x1a1a1a, size: 7, sizeAttenuation: false, depthTest: false });
+const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function groundPoint(e) {
+  const v = aim(e).ray.intersectPlane(ground, new THREE.Vector3()); if (!v) return null;
+  const q = [round(v.x, 0.05), round(v.z, 0.05)], last = draw.pts[draw.pts.length - 1], first = draw.pts[0];
+  if (last) { if (Math.abs(q[0] - last[0]) < 0.12) q[0] = last[0]; if (Math.abs(q[1] - last[1]) < 0.12) q[1] = last[1]; }   // יישור לצירים
+  if (first && draw.pts.length > 2 && Math.hypot(q[0] - first[0], q[1] - first[1]) < 0.25) return { q: first, close: true };
+  return { q };
+}
+function drawSketch(cur) {
+  sketch.clear(); const all = cur ? [...draw.pts, cur] : draw.pts; if (!all.length) return;
+  const v = all.map(q => new THREE.Vector3(q[0], 0.01, q[1]));
+  const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v), skMat); ln.renderOrder = 9; sketch.add(ln);
+  const pt = new THREE.Points(new THREE.BufferGeometry().setFromPoints(v), skDot); pt.renderOrder = 9; sketch.add(pt);
+}
+function closeSketch() {
+  const pts = draw.pts; draw.pts = []; sketch.clear(); tip.hidden = true; if (pts.length < 3) return;
+  const xs = pts.map(q => q[0]), zs = pts.map(q => q[1]), cx = +round((Math.min(...xs) + Math.max(...xs)) / 2, 0.05).toFixed(2), cz = +round((Math.min(...zs) + Math.max(...zs)) / 2, 0.05).toFixed(2);
+  const id = 'poly-' + Math.random().toString(36).slice(2, 7);
+  change(() => { P().els.push({ id, type: 'poly', x: cx, y: 0, z: cz, rot: 0, mat: 'white', p: { h: 0.05, pts: pts.map(q => [+(q[0] - cx).toFixed(3), +(q[1] - cz).toFixed(3)]) } }); state.sel = id; });
+  setMode('pull'); toast('המתאר נסגר. עכשיו משיכה: גוררים את הפאה העליונה למעלה.');
+}
+canvas.addEventListener('pointermove', e => {
+  if (state.mode !== 'line' || state.page !== 'studio' || !draw.pts.length) return;
+  const g = groundPoint(e); if (!g) return; drawSketch(g.q);
+  const l = draw.pts[draw.pts.length - 1]; showTip(e, g.close ? 'סגירה' : f2(Math.hypot(g.q[0] - l[0], g.q[1] - l[1])) + ' מ\'');
+});
+canvas.addEventListener('dblclick', () => { if (state.mode === 'line') closeSketch(); });
+
+// ---------- משיכה: תופסים פאה אחת וגוררים אותה לאורך הניצב שלה ----------
+const Yax = new THREE.Vector3(0, 1, 0); let pull = null;
+function rebuildOne(el) {
+  const g = groupOf(el.id); if (!g) return; g.clear(); g.position.set(el.x, el.y || 0, el.z);
+  buildMeshes(el).forEach(m => g.add(dress(m, el.id))); rebuildOverlay();
+}
+function applyPull(el, o, info, d) {
+  el.p = JSON.parse(JSON.stringify(o.p)); el.x = o.x; el.y = o.y || 0; el.z = o.z;
+  if (info.edge) { info.edge.forEach(k => { el.p.pts[k] = [+(o.p.pts[k][0] + info.en[0] * d).toFixed(3), +(o.p.pts[k][1] + info.en[1] * d).toFixed(3)]; }); return d; }
+  const T = TYPES[el.type], spec = T.params.find(s => s[0] === info.key), i = 'xyz'.indexOf(info.ax);
+  const k = (T.dims({ ...o.p, [info.key]: o.p[info.key] + 1e-3 })[i] - T.dims(o.p)[i]) / 1e-3 || 1;       // כמה המידה גדלה לכל יחידת פרמטר
+  const nv = Math.min(spec[4], Math.max(spec[3], o.p[info.key] + d / k)), moved = (nv - o.p[info.key]) * k; el.p[info.key] = +nv.toFixed(4);
+  if (info.ax === 'y') { if (info.s < 0) el.y = +((o.y || 0) - moved).toFixed(3); }
+  else { const v = new THREE.Vector3(info.ax === 'x' ? info.s : 0, 0, info.ax === 'z' ? info.s : 0).applyAxisAngle(Yax, (o.rot || 0) * rad).multiplyScalar(moved / 2); el.x = +(o.x + v.x).toFixed(3); el.z = +(o.z + v.z).toFixed(3); }
+  return moved;
+}
+canvas.addEventListener('pointerdown', e => {
+  if (state.mode !== 'pull' || state.page !== 'studio' || e.button) return;
+  const hit = aim(e).intersectObjects(model.children, true).find(h => h.object.userData.elId && h.face); if (!hit) return;
+  const el = P().els.find(x => x.id === hit.object.userData.elId), g = groupOf(el.id), n = hit.face.normal, loc = g.worldToLocal(hit.point.clone()), info = {};
+  const ax = Math.abs(n.y) > 0.7 ? 'y' : Math.abs(n.x) >= Math.abs(n.z) ? 'x' : 'z';
+  if (el.type === 'poly' && ax !== 'y') {                     // דופן של גוף משורטט: מזיזים את הצלע
+    const pts = el.p.pts, N = pts.length, area = pts.reduce((t, q, i) => t + q[0] * pts[(i + 1) % N][1] - pts[(i + 1) % N][0] * q[1], 0), sg = area >= 0 ? 1 : -1; let best = 1e9;
+    pts.forEach((q, i) => {
+      const r = pts[(i + 1) % N], dx = r[0] - q[0], dz = r[1] - q[1], L = Math.hypot(dx, dz) || 1, en = [sg * dz / L, -sg * dx / L];
+      if (en[0] * n.x + en[1] * n.z < 0.5) return;
+      const t = Math.max(0, Math.min(1, ((loc.x - q[0]) * dx + (loc.z - q[1]) * dz) / (L * L))), dist = Math.hypot(loc.x - q[0] - t * dx, loc.z - q[1] - t * dz);
+      if (dist < best) { best = dist; info.edge = [i, (i + 1) % N]; info.en = en; }
+    });
+    if (!info.edge) return; info.dir = new THREE.Vector3(info.en[0], 0, info.en[1]);
+  } else {
+    info.ax = ax; info.s = Math.sign(n[ax]) || 1; info.key = TYPES[el.type].stretch[ax];
+    if (!info.key) { toast(TYPES[el.type].name + ': הפאה הזו לא נמשכת. אפשר לפרק לחלקים ולמשוך חלק.'); return; }
+    info.dir = new THREE.Vector3(ax === 'x' ? info.s : 0, ax === 'y' ? info.s : 0, ax === 'z' ? info.s : 0);
+  }
+  info.dir.applyAxisAngle(Yax, (el.rot || 0) * rad);
+  e.stopImmediatePropagation(); controls.enabled = false; canvas.setPointerCapture(e.pointerId);
+  if (state.sel !== el.id) select(el.id);
+  pull = { el, o: JSON.parse(JSON.stringify(el)), before: JSON.stringify(P().els), info, p0: hit.point.clone(), d: 0 };
+}, true);
+canvas.addEventListener('pointermove', e => {
+  if (!pull) return;
+  const r = aim(e).ray, N = pull.info.dir, w = pull.p0.clone().sub(r.origin), b = N.dot(r.direction), den = 1 - b * b; if (den < 1e-4) return;
+  const d = round((b * r.direction.dot(w) - N.dot(w)) / den, 0.05); if (d === pull.want) return; pull.want = d;
+  pull.d = applyPull(pull.el, pull.o, pull.info, d); rebuildOne(pull.el);
+  showTip(e, (pull.d >= 0 ? '+' : '−') + f2(Math.abs(pull.d)) + ' מ\'');
+});
+window.addEventListener('pointerup', () => {
+  if (!pull) return; const q = pull; pull = null; controls.enabled = true; tip.hidden = true;
+  if (Math.abs(q.d) < 1e-6) { Object.assign(q.el, q.o); rebuildOne(q.el); return; }
+  hist.undo.push(q.before); hist.redo = []; commit();
+});
 canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, gizmo: !!tc.axis }; });
 canvas.addEventListener('pointerup', e => {
   if (!down || state.page !== 'studio' || down.gizmo || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+  if (state.mode === 'line') {
+    const g = groundPoint(e); if (!g) return; if (g.close) { closeSketch(); return; }
+    const l = draw.pts[draw.pts.length - 1]; if (!l || Math.hypot(g.q[0] - l[0], g.q[1] - l[1]) > 0.03) draw.pts.push(g.q); drawSketch(); return;
+  }
   const r = canvas.getBoundingClientRect();
   ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam);
   const hit = ray.intersectObjects(model.children, true).find(h => h.object.userData.elId);
@@ -224,9 +315,11 @@ window.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(e.shiftKey ? 1 : -1); }
   else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); undo(1); }
   else if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); duplicate(); }
+  else if (state.mode === 'line' && draw.pts.length && (k === 'backspace' || k === 'escape')) { if (k === 'escape') draw.pts = []; else draw.pts.pop(); drawSketch(); tip.hidden = true; }
+  else if (state.mode === 'line' && k === 'enter') closeSketch();
   else if (k === 'delete' || k === 'backspace') remove();
   else if (k === 'escape') select(null);
-  else if ({ v: 1, m: 1, r: 1, s: 1 }[k]) setMode({ v: 'select', m: 'move', r: 'rotate', s: 'stretch' }[k]);
+  else if ({ v: 1, m: 1, r: 1, s: 1, l: 1, p: 1 }[k] && !e.ctrlKey && !e.metaKey) setMode({ v: 'select', m: 'move', r: 'rotate', s: 'stretch', l: 'line', p: 'pull' }[k]);
 });
 
 // ---------- מבטים ושמש ----------
@@ -260,6 +353,7 @@ const IC = {
   select: 'M5 3l14 8-6 2-2 6z', move: 'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3',
   rotate: 'M20 12a8 8 0 1 1-3-6.200M20 4v5h-5', stretch: 'M4 20L20 4M20 4h-6M20 4v6M4 20h6M4 20v-6',
   undo: 'M8 5L3 10l5 5M3 10h11a5 5 0 0 1 0 10h-3', redo: 'M16 5l5 5-5 5M21 10H10a5 5 0 0 0 0 10h3',
+  line: 'M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3', pull: 'M5 14h14v6H5zM12 11V3M8 6l4-3 4 3',
   copy: 'M8 8h12v12H8zM4 16V4h12', explode: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', dims: 'M3 17h18M3 13v8M21 13v8M8 17v-3M12 17v-4M16 17v-3',
 };
 const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[n]}"/></svg>`;
@@ -268,6 +362,7 @@ function toolbar() {
   const v = (k, text) => `<button data-v="${k}" class="txt ${state.view === k ? 'on' : ''}">${text}</button>`;
   $('toolbar').innerHTML =
     `<div class="tg">${b('select', 'select', 'בחירה', state.mode === 'select')}${b('move', 'move', 'הזזה', state.mode === 'move')}${b('rotate', 'rotate', 'סיבוב', state.mode === 'rotate')}${b('stretch', 'stretch', 'מתיחה', state.mode === 'stretch')}</div>` +
+    `<div class="tg">${b('line', 'line', 'קו', state.mode === 'line')}${b('pull', 'pull', 'משיכה', state.mode === 'pull')}</div>` +
     `<div class="tg">${b('undo', 'undo', 'ביטול', 0, !hist.undo.length)}${b('redo', 'redo', 'חזרה', 0, !hist.redo.length)}${b('copy', 'copy', 'שכפול', 0, !state.sel)}${b('explode', 'explode', 'פירוק', 0, !(selEl() && selEl().type !== 'solid'))}${b('trash', 'trash', 'מחיקה', 0, !state.sel)}</div>` +
     `<div class="tg">${v('persp', 'פרספקטיבה')}${v('plan', 'תוכנית')}${v('front', 'חזית')}${v('side', 'חתך צד')}</div>` +
     `<div class="tg">${b('dims', 'dims', 'מידות', state.dims)}<button data-a="style" class="txt on">${state.style === 'maq' ? 'מקט לבן' : 'חומרים'}</button></div>`;
@@ -276,7 +371,7 @@ $('toolbar').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.v) { setView(b.dataset.v); toolbar(); return; }
   const a = b.dataset.a;
-  if (['select', 'move', 'rotate', 'stretch'].includes(a)) setMode(a);
+  if (['select', 'move', 'rotate', 'stretch', 'line', 'pull'].includes(a)) setMode(a);
   if (a === 'undo') undo(-1); if (a === 'redo') undo(1); if (a === 'copy') duplicate(); if (a === 'explode') explode(); if (a === 'trash') remove();
   if (a === 'dims') { state.dims = !state.dims; rebuildOverlay(); toolbar(); }
   if (a === 'style') { state.style = state.style === 'maq' ? 'mat' : 'maq'; rebuildSite(); rebuildModel(); toolbar(); }
