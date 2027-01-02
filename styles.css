@@ -42,12 +42,12 @@ input, select, textarea, button { font: inherit; color: inherit; }
 body[data-page="cover"] #stage { display: block; inset: var(--bar) 0 0 0; }
 body[data-page="studio"] #stage { display: block; top: var(--bar); bottom: 0; left: 0; width: calc(100% * var(--phi) / (1 + var(--phi))); box-shadow: inset -1px 0 0 var(--line); }
 .toolbar, .hud { display: none; }
-body[data-page="studio"] .toolbar { display: flex; position: absolute; top: 10px; inset-inline: 10px; gap: 8px; flex-wrap: wrap; pointer-events: none; }
+body[data-page="studio"] .toolbar { display: flex; position: absolute; top: 10px; inset-inline: 10px; gap: 6px; flex-wrap: wrap; pointer-events: none; }
 .tg { display: flex; background: rgba(255,255,255,.95); box-shadow: 0 1px 4px rgba(20,18,15,.16); pointer-events: auto; }
-.tg button { border: 0; background: none; cursor: pointer; min-width: 46px; height: 46px; padding: 4px 6px; display: grid; place-items: center; gap: 0; color: var(--muted); transition: background .12s, color .12s; }
+.tg button { border: 0; background: none; cursor: pointer; min-width: 42px; height: 46px; padding: 4px 3px; display: grid; place-items: center; gap: 0; color: var(--muted); transition: background .12s, color .12s; }
 .tg button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .tg button span { font-size: 11px; line-height: 1; font-weight: 400; }
-.tg button.txt { font-size: 13px; font-weight: 400; padding: 0 11px; }
+.tg button.txt { font-size: 13px; font-weight: 400; padding: 0 8px; }
 .tg button:hover:not(:disabled) { background: var(--soft); color: var(--ink); }
 .tg button.on { background: var(--ink); color: #fff; }
 .tg button.txt.on { background: var(--soft2); color: var(--ink); font-weight: 600; }
@@ -161,9 +161,13 @@ input[type=range] { width: 100%; accent-color: var(--corten); grid-column: 1 / -
   .newproj { grid-template-columns: 1fr 1fr; } .newproj label:first-of-type, .newproj .btn { grid-column: 1 / -1; }
   body[data-page="studio"] #stage { width: 100%; bottom: auto; height: 52vh; }
   .panel { position: static; width: auto; margin-top: 52vh; padding: 14px; }
+  body[data-page="studio"] .toolbar { flex-wrap: nowrap; overflow-x: auto; pointer-events: auto; scrollbar-width: none; padding-bottom: 4px; } .tg { flex: none; }
   .tg button { min-width: 40px; height: 40px; } .tg button span { display: none; } .tg button.txt { font-size: 12px; padding: 0 8px; }
   .cover-text { margin: 0 12px 14px; padding: 18px; }
   .tbl { font-size: 13px; } .bar-cell { width: 40px; }
   .wrap { padding: 18px 14px 30px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* תווית מידה ליד הסמן, בזמן שרטוט קו ומשיכת פאה */
+.tip { position: absolute; z-index: 6; pointer-events: none; background: #1a1a1a; color: #fff; font: 500 13px Chivo, sans-serif; padding: 4px 8px; white-space: nowrap; direction: rtl; }
