@@ -551,7 +551,7 @@ function route() {
   state.page = ['cover', 'open', 'projects', 'studio', 'place', 'print', 'sources'].includes(page) ? page : 'cover';
   document.body.dataset.page = state.page;
   document.querySelectorAll('.page').forEach(s => s.classList.toggle('on', s.id === state.page));
-  document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + state.page));
+  document.querySelectorAll('#tabs a').forEach(a => { const on = a.getAttribute('href') === '#' + state.page; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   if (state.page === 'cover') { cam = persp; controls.object = persp; controls.enabled = false; tc.detach(); }
   if (state.page === 'studio') { controls.enabled = true; setView(state.view); }
   rebuildOverlay(); attach(); resize(); window.scrollTo(0, 0);
